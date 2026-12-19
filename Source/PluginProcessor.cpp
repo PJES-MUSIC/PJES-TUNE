@@ -142,3 +142,8 @@ void PJESTuneAudioProcessor::setStateInformation(
             juce::ValueTree::fromXml(*xml));
     }
 }
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new PJESTuneAudioProcessor();
+}
