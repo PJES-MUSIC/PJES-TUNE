@@ -1,0 +1,65 @@
+name: PJES TUNE Builds
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos-au:
+    name: macOS Intel AU
+    runs-on: macos-15-intel
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+
+      - name: Build
+        run: cmake --build build --config Release --target PJES_TUNE_AU
+
+      - name: Package
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            "build/PJES_TUNE_artefacts/Release/AU/PJES TUNE.component" \
+            "PJES-TUNE-macOS-Intel-AU.zip"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: PJES-TUNE-macOS-Intel-AU
+          path: PJES-TUNE-macOS-Intel-AU.zip
+
+  windows-vst3:
+    name: Windows x64 VST3
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --target PJES_TUNE_VST3
+
+      - name: Package
+        shell: pwsh
+        run: |
+          Compress-Archive `
+            -Path "build/PJES_TUNE_artefacts/Release/VST3/PJES TUNE.vst3" `
+            -DestinationPath "PJES-TUNE-Windows-x64-VST3.zip"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: PJES-TUNE-Windows-x64-VST3
+          path: PJES-TUNE-Windows-x64-VST3.zip
