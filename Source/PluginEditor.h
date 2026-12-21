@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "UI/PJESTuneLookAndFeel.h"
 
 class PJESTuneAudioProcessorEditor : public juce::AudioProcessorEditor
 {
@@ -21,12 +22,17 @@ private:
     juce::Label keyLabel;
     juce::Label scaleLabel;
 
+    PJESTuneLookAndFeel knobLookAndFeel;
+
     juce::Slider speedSlider;
     juce::Slider strengthSlider;
     juce::Slider humanizeSlider;
     juce::Slider sustainSlider;
     juce::Slider shiftSlider;
     juce::Slider mixSlider;
+
+    juce::Label knobNameLabels[6];
+    juce::Label knobValueLabels[6];
 
     juce::ComboBox keySelector;
     juce::ComboBox scaleSelector;

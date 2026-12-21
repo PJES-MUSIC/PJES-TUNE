@@ -82,6 +82,54 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
         std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
             state, "MIX", mixSlider);
 
+    juce::Slider* knobControls[] = {
+        &speedSlider, &strengthSlider, &humanizeSlider,
+        &sustainSlider, &shiftSlider, &mixSlider
+    };
+
+    const juce::String knobNames[] = {
+        "SPEED", "STRENGTH", "HUMANIZE",
+        "SUSTAIN", "SHIFT", "MIX"
+    };
+
+    for (int i = 0; i < 6; ++i)
+    {
+        configureLabel(knobNameLabels[i], knobNames[i]);
+        configureLabel(knobValueLabels[i], "");
+
+        knobNameLabels[i].setFont(juce::Font(12.0f, juce::Font::bold));
+        knobValueLabels[i].setFont(juce::Font(13.0f, juce::Font::bold));
+
+        knobValueLabels[i].setColour(
+            juce::Label::backgroundColourId,
+            juce::Colour(0xffe8e0d1));
+
+        knobValueLabels[i].setColour(
+            juce::Label::textColourId,
+            juce::Colour(0xff292b30));
+
+        knobValueLabels[i].setOpaque(true);
+
+        addAndMakeVisible(knobNameLabels[i]);
+        addAndMakeVisible(knobValueLabels[i]);
+
+        knobControls[i]->onValueChange = [this, i, control = knobControls[i]]()
+        {
+            const double value = control->getValue();
+
+            const juce::String display = (i == 4)
+                ? (value > 0.05
+                    ? "+" + juce::String(value, 1) + " st"
+                    : juce::String(value, 1) + " st")
+                : juce::String(juce::roundToInt(value)) + "%";
+
+            knobValueLabels[i].setText(
+                display, juce::dontSendNotification);
+        };
+
+        knobControls[i]->onValueChange();
+    }
+
     keyAttachment =
         std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
             state, "KEY", keySelector);
@@ -102,8 +150,9 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
 void PJESTuneAudioProcessorEditor::configureKnob(
     juce::Slider& slider, const juce::String& label)
 {
+    slider.setLookAndFeel(&knobLookAndFeel);
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 65, 20);
+    slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     slider.setName(label);
     slider.setColour(juce::Slider::rotarySliderFillColourId,
                      juce::Colour(0xffc39a57));
@@ -280,18 +329,25 @@ void PJESTuneAudioProcessorEditor::resized()
     const int gap = 12;
     const int knobWidth = (controls.getWidth() - gap * 5) / 6;
 
-    juce::Slider* sliders[] = {
+    juce::Slider* knobs[] = {
         &speedSlider, &strengthSlider, &humanizeSlider,
         &sustainSlider, &shiftSlider, &mixSlider
     };
 
     for (int i = 0; i < 6; ++i)
     {
-        sliders[i]->setBounds(
-            controls.getX() + i * (knobWidth + gap),
-            controls.getY(),
-            knobWidth,
-            155);
+        const int x = controls.getX() + i * (knobWidth + gap);
+
+        knobs[i]->setBounds(
+            x, controls.getY(), knobWidth, 120);
+
+        knobNameLabels[i].setBounds(
+            x, controls.getY() + 120, knobWidth, 20);
+
+        knobValueLabels[i].setBounds(
+            x + (knobWidth - 76) / 2,
+            controls.getY() + 143,
+            76, 24);
     }
 
     formantButton.setBounds(
