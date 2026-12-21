@@ -62,15 +62,22 @@ public:
                 startAngle, currentAngle,
                 true);
 
-            g.setColour(brightGold.withAlpha(0.18f));
-            g.strokePath(
-                activeArc,
-                juce::PathStrokeType(8.0f));
+            const auto ledWhite = juce::Colour(0xffffffff);
 
-            g.setColour(brightGold);
+            g.setColour(ledWhite.withAlpha(0.28f));
             g.strokePath(
                 activeArc,
-                juce::PathStrokeType(3.5f));
+                juce::PathStrokeType(9.0f));
+
+            g.setColour(ledWhite.withAlpha(0.55f));
+            g.strokePath(
+                activeArc,
+                juce::PathStrokeType(5.0f));
+
+            g.setColour(ledWhite);
+            g.strokePath(
+                activeArc,
+                juce::PathStrokeType(2.5f));
         }
 
         // Black metal knob body
