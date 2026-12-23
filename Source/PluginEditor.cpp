@@ -1,29 +1,80 @@
 #include "PluginEditor.h"
 
+namespace
+{
+    constexpr int designWidth = 960;
+    constexpr int designHeight = 760;
+
+    const juce::Colour cream       (0xffead5b7);
+    const juce::Colour lightCream  (0xfffcf2e6);
+    const juce::Colour panelCream  (0xfff3e4cf);
+    const juce::Colour gold        (0xffd5ac6a);
+    const juce::Colour darkGold    (0xff947044);
+    const juce::Colour bronze      (0xff75552f);
+    const juce::Colour navy        (0xff061c2a);
+    const juce::Colour display     (0xff0a1d2b);
+    const juce::Colour cyan        (0xff22ddf0);
+    const juce::Colour charcoal    (0xff17191b);
+
+    void drawMetalBorder(juce::Graphics& g,
+                         juce::Rectangle<float> bounds,
+                         float radius)
+    {
+        juce::ColourGradient gradient(
+            juce::Colour(0xfffff1d9), bounds.getX(), bounds.getY(),
+            juce::Colour(0xff987044), bounds.getX(), bounds.getBottom(),
+            false);
+
+        gradient.addColour(0.35, gold);
+        gradient.addColour(0.65, juce::Colour(0xfff8e5c6));
+
+        g.setGradientFill(gradient);
+        g.fillRoundedRectangle(bounds, radius);
+
+        g.setColour(juce::Colour(0xff896a42));
+        g.drawRoundedRectangle(bounds, radius, 1.0f);
+    }
+}
+
 PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
     PJESTuneAudioProcessor& processor)
     : AudioProcessorEditor(&processor),
       audioProcessor(processor)
 {
-    setSize(1000, 700);
+    setSize(960, 760);
     setResizable(true, true);
-    setResizeLimits(800, 560, 1600, 1120);
+    setResizeLimits(800, 560, 1600, 1267);
 
     configureLabel(titleLabel, "PJES TUNE");
+    titleLabel.setFont(juce::Font("Georgia", 47.0f, juce::Font::bold));
+    titleLabel.setColour(juce::Label::textColourId,
+                         juce::Colour(0xff101e29));
+
     configureLabel(subtitleLabel, "PROFESSIONAL VOCAL TUNING");
+    subtitleLabel.setFont(juce::Font(19.0f, juce::Font::bold));
+    subtitleLabel.setColour(juce::Label::textColourId,
+                            juce::Colour(0xff17232e));
 
     configureLabel(pitchLabel, "INPUT PITCH");
+    pitchLabel.setFont(juce::Font(19.0f, juce::Font::bold));
+    pitchLabel.setColour(juce::Label::textColourId,
+                         juce::Colour(0xfff5f3f0));
+
     configureLabel(pitchValueLabel, "--");
+    pitchValueLabel.setFont(juce::Font(51.0f, juce::Font::bold));
+    pitchValueLabel.setColour(juce::Label::textColourId, cyan);
 
     configureLabel(keyLabel, "KEY");
     configureLabel(scaleLabel, "SCALE");
 
-    addAndMakeVisible(titleLabel);
-    addAndMakeVisible(subtitleLabel);
-    addAndMakeVisible(pitchLabel);
-    addAndMakeVisible(pitchValueLabel);
-    addAndMakeVisible(keyLabel);
-    addAndMakeVisible(scaleLabel);
+    keyLabel.setFont(juce::Font(16.0f, juce::Font::bold));
+    scaleLabel.setFont(juce::Font(16.0f, juce::Font::bold));
+
+    for (auto* label : {
+        &titleLabel, &subtitleLabel, &pitchLabel,
+        &pitchValueLabel, &keyLabel, &scaleLabel
+    })
+        addAndMakeVisible(*label);
 
     configureKnob(speedSlider, "SPEED");
     configureKnob(strengthSlider, "STRENGTH");
@@ -32,12 +83,11 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
     configureKnob(shiftSlider, "SHIFT");
     configureKnob(mixSlider, "MIX");
 
-    addAndMakeVisible(speedSlider);
-    addAndMakeVisible(strengthSlider);
-    addAndMakeVisible(humanizeSlider);
-    addAndMakeVisible(sustainSlider);
-    addAndMakeVisible(shiftSlider);
-    addAndMakeVisible(mixSlider);
+    for (auto* slider : {
+        &speedSlider, &strengthSlider, &humanizeSlider,
+        &sustainSlider, &shiftSlider, &mixSlider
+    })
+        addAndMakeVisible(*slider);
 
     keySelector.addItemList(
         {"C", "C#", "D", "D#", "E", "F",
@@ -47,11 +97,32 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
         {"Chromatic", "Major", "Minor", "Harmonic Minor",
          "Melodic Minor", "Major Pentatonic", "Minor Pentatonic"}, 1);
 
-    addAndMakeVisible(keySelector);
-    addAndMakeVisible(scaleSelector);
+    for (auto* selector : {&keySelector, &scaleSelector})
+    {
+        selector->setColour(juce::ComboBox::backgroundColourId,
+                            lightCream);
+        selector->setColour(juce::ComboBox::textColourId,
+                            charcoal);
+        selector->setColour(juce::ComboBox::outlineColourId,
+                            darkGold);
+        selector->setColour(juce::ComboBox::arrowColourId,
+                            charcoal);
+        selector->setJustificationType(juce::Justification::centredLeft);
+        addAndMakeVisible(*selector);
+    }
 
-    engineButton.setButtonText("ENGINE");
+    engineButton.setButtonText("⚙  ENGINE");
     formantButton.setButtonText("FORMANT");
+
+    engineButton.setColour(
+        juce::ToggleButton::textColourId, charcoal);
+    formantButton.setColour(
+        juce::ToggleButton::textColourId, lightCream);
+
+    engineButton.setColour(
+        juce::ToggleButton::tickColourId, darkGold);
+    formantButton.setColour(
+        juce::ToggleButton::tickColourId, cyan);
 
     addAndMakeVisible(engineButton);
     addAndMakeVisible(formantButton);
@@ -95,36 +166,38 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
     for (int i = 0; i < 6; ++i)
     {
         configureLabel(knobNameLabels[i], knobNames[i]);
+        knobNameLabels[i].setFont(
+            juce::Font(15.0f, juce::Font::bold));
+
         configureLabel(knobValueLabels[i], "");
-
-        knobNameLabels[i].setFont(juce::Font(12.0f, juce::Font::bold));
-        knobValueLabels[i].setFont(juce::Font(13.0f, juce::Font::bold));
-
-        knobValueLabels[i].setColour(
-            juce::Label::backgroundColourId,
-            juce::Colour(0xffe8e0d1));
+        knobValueLabels[i].setFont(
+            juce::Font(17.0f, juce::Font::bold));
 
         knobValueLabels[i].setColour(
-            juce::Label::textColourId,
-            juce::Colour(0xff292b30));
-
+            juce::Label::backgroundColourId, lightCream);
+        knobValueLabels[i].setColour(
+            juce::Label::textColourId, charcoal);
+        knobValueLabels[i].setColour(
+            juce::Label::outlineColourId, darkGold);
+        knobValueLabels[i].setBorderSize(
+            juce::BorderSize<int>(2));
         knobValueLabels[i].setOpaque(true);
 
         addAndMakeVisible(knobNameLabels[i]);
         addAndMakeVisible(knobValueLabels[i]);
 
-        knobControls[i]->onValueChange = [this, i, control = knobControls[i]]()
+        knobControls[i]->onValueChange =
+            [this, i, control = knobControls[i]]()
         {
             const double value = control->getValue();
 
-            const juce::String display = (i == 4)
-                ? (value > 0.05
-                    ? "+" + juce::String(value, 1) + " st"
-                    : juce::String(value, 1) + " st")
+            const juce::String displayText = (i == 4)
+                ? juce::String(value > 0.0 ? "+" : "")
+                    + juce::String(value, 1) + " st"
                 : juce::String(juce::roundToInt(value)) + "%";
 
             knobValueLabels[i].setText(
-                display, juce::dontSendNotification);
+                displayText, juce::dontSendNotification);
         };
 
         knobControls[i]->onValueChange();
@@ -154,71 +227,127 @@ void PJESTuneAudioProcessorEditor::configureKnob(
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     slider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     slider.setName(label);
-    slider.setColour(juce::Slider::rotarySliderFillColourId,
-                     juce::Colour(0xffc39a57));
-    slider.setColour(juce::Slider::rotarySliderOutlineColourId,
-                     juce::Colour(0xff393d42));
-    slider.setColour(juce::Slider::thumbColourId,
-                     juce::Colour(0xfff0d7a5));
-    slider.setColour(juce::Slider::textBoxTextColourId,
-                     juce::Colour(0xff292b30));
-    slider.setColour(juce::Slider::textBoxBackgroundColourId,
-                     juce::Colour(0xffe8e0d1));
-    slider.setColour(juce::Slider::textBoxOutlineColourId,
-                     juce::Colours::transparentBlack);
+
+    slider.setColour(juce::Slider::rotarySliderFillColourId, gold);
+    slider.setColour(juce::Slider::rotarySliderOutlineColourId, charcoal);
+    slider.setColour(juce::Slider::thumbColourId, lightCream);
 }
 
 void PJESTuneAudioProcessorEditor::configureLabel(
     juce::Label& label, const juce::String& text)
 {
     label.setText(text, juce::dontSendNotification);
-    label.setColour(juce::Label::textColourId,
-                    juce::Colour(0xff30343a));
+    label.setColour(juce::Label::textColourId, charcoal);
     label.setJustificationType(juce::Justification::centred);
 }
 
 void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    const auto background = juce::Colour(0xffe9e3d7);
-    const auto darkPanel = juce::Colour(0xff18232d);
-    const auto gold = juce::Colour(0xffc39a57);
+    const float sx = static_cast<float>(getWidth()) / designWidth;
+    const float sy = static_cast<float>(getHeight()) / designHeight;
 
-    g.fillAll(background);
+    g.fillAll(charcoal);
 
-    auto bounds = getLocalBounds().toFloat();
+    g.addTransform(juce::AffineTransform::scale(sx, sy));
 
-    g.setColour(juce::Colour(0xffd5ccbd));
-    g.drawRoundedRectangle(bounds.reduced(8.0f), 12.0f, 1.5f);
+    // Main champagne chassis
+    juce::ColourGradient chassisGradient(
+        juce::Colour(0xfffff5e7), 0.0f, 40.0f,
+        juce::Colour(0xffd9bd96), 0.0f, 755.0f, false);
 
-    auto header = bounds.removeFromTop(82.0f).reduced(18.0f, 8.0f);
+    chassisGradient.addColour(0.48, cream);
+    chassisGradient.addColour(0.78, panelCream);
 
-    g.setColour(juce::Colour(0xfff4efe5));
-    g.fillRoundedRectangle(header, 8.0f);
+    g.setGradientFill(chassisGradient);
+    g.fillRoundedRectangle(
+        5.0f, 40.0f, 950.0f, 713.0f, 16.0f);
+
+    drawMetalBorder(g, {7.0f, 41.0f, 946.0f, 711.0f}, 15.0f);
+
+    // Dark macOS-style title bar
+    juce::ColourGradient titleGradient(
+        juce::Colour(0xff383a3c), 0.0f, 0.0f,
+        juce::Colour(0xff111315), 0.0f, 39.0f, false);
+
+    g.setGradientFill(titleGradient);
+    g.fillRoundedRectangle(0.0f, 0.0f, 960.0f, 39.0f, 11.0f);
+
+    const juce::Colour trafficLights[] = {
+        juce::Colour(0xffff5f57),
+        juce::Colour(0xffffbd2e),
+        juce::Colour(0xff28c840)
+    };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        g.setColour(trafficLights[i]);
+        g.fillEllipse(13.0f + i * 23.0f, 11.0f, 15.0f, 15.0f);
+    }
+
+    g.setColour(juce::Colours::white);
+    g.setFont(juce::Font(18.0f, juce::Font::bold));
+    g.drawText("PJES TUNE", 350, 5, 260, 28,
+               juce::Justification::centred);
+
+    // Header panel
+    drawMetalBorder(g, {16.0f, 47.0f, 928.0f, 101.0f}, 12.0f);
+
+    g.setColour(lightCream);
+    g.fillRoundedRectangle(20.0f, 51.0f, 920.0f, 92.0f, 9.0f);
+
+    // Text-only brand identification; original logo asset is not available.
+    g.setColour(juce::Colour(0xff174d78));
+    g.setFont(juce::Font(23.0f, juce::Font::bold | juce::Font::italic));
+    g.drawText("PJES", 35, 73, 165, 34,
+               juce::Justification::centred);
+
+    g.setFont(juce::Font(12.0f, juce::Font::bold));
+    g.drawText("TECHNOLOGIES", 35, 106, 165, 20,
+               juce::Justification::centred);
 
     g.setColour(gold);
-    g.fillRoundedRectangle(header.removeFromLeft(5.0f), 2.0f);
+    g.fillRect(213.0f, 58.0f, 3.0f, 80.0f);
 
-    auto monitor = juce::Rectangle<float>(
-        25.0f, 105.0f,
-        getWidth() - 50.0f,
-        190.0f);
+    // Recessed pitch monitor
+    drawMetalBorder(g, {22.0f, 155.0f, 916.0f, 240.0f}, 23.0f);
 
-    g.setColour(darkPanel);
-    g.fillRoundedRectangle(monitor, 10.0f);
+    g.setColour(navy);
+    g.fillRoundedRectangle(28.0f, 161.0f, 904.0f, 228.0f, 19.0f);
 
-    g.setColour(juce::Colour(0xff344654));
-    g.drawRoundedRectangle(monitor, 10.0f, 1.0f);
-
-    g.setColour(gold);
-    g.setFont(13.0f);
+    g.setColour(juce::Colour(0xffffd078));
+    g.setFont(juce::Font(22.0f, juce::Font::bold));
     g.drawText("REAL-TIME PITCH MONITOR",
-               monitor.toNearestInt().reduced(18, 10)
-                   .removeFromTop(22),
-               juce::Justification::left);
+               40, 166, 500, 31,
+               juce::Justification::centredLeft);
 
-    auto graph = monitor.reduced(20.0f, 45.0f);
+    // Input pitch panel
+    g.setColour(display);
+    g.fillRoundedRectangle(42.0f, 205.0f, 184.0f, 162.0f, 12.0f);
 
-    g.setColour(juce::Colour(0xff354552));
+    g.setColour(juce::Colour(0xff345467));
+    g.drawRoundedRectangle(42.0f, 205.0f, 184.0f, 162.0f, 12.0f, 1.0f);
+
+    g.setColour(lightCream);
+    g.setFont(juce::Font(18.0f, juce::Font::bold));
+    g.drawText("INPUT PITCH", 48, 219, 172, 29,
+               juce::Justification::centred);
+
+    g.setColour(cyan);
+    g.setFont(juce::Font(44.0f, juce::Font::bold));
+    g.drawText("--", 48, 254, 172, 59,
+               juce::Justification::centred);
+
+    g.setFont(juce::Font(19.0f, juce::Font::bold));
+    g.drawText("--- Hz", 48, 319, 172, 31,
+               juce::Justification::centred);
+
+    // Pitch graph
+    juce::Rectangle<float> graph(287.0f, 204.0f, 624.0f, 145.0f);
+
+    g.setColour(display);
+    g.fillRoundedRectangle(graph, 5.0f);
+
+    g.setColour(juce::Colour(0xff31536a));
 
     for (int i = 0; i < 5; ++i)
     {
@@ -226,130 +355,195 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
             + graph.getHeight() * static_cast<float>(i) / 4.0f;
 
         g.drawHorizontalLine(
-            static_cast<int>(y),
-            graph.getX(),
-            graph.getRight());
+            static_cast<int>(y), graph.getX(), graph.getRight());
     }
 
-    for (int i = 0; i < 13; ++i)
+    for (int i = 0; i < 11; ++i)
     {
         const float x = graph.getX()
-            + graph.getWidth() * static_cast<float>(i) / 12.0f;
+            + graph.getWidth() * static_cast<float>(i) / 10.0f;
 
         g.drawVerticalLine(
-            static_cast<int>(x),
-            graph.getY(),
-            graph.getBottom());
+            static_cast<int>(x), graph.getY(), graph.getBottom());
     }
+
+    g.setColour(lightCream);
+    g.setFont(juce::Font(16.0f, juce::Font::bold));
+
+    const char* noteNames[] = {"C5", "C4", "C3", "C2"};
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const int y = 211 + i * 43;
+        g.drawText(noteNames[i], 238, y, 43, 24,
+                   juce::Justification::centred);
+    }
+
+    // Neutral graph reference trace.
+    // Actual pitch tracking will be connected in the DSP stage.
+    juce::Path referenceTrace;
+    referenceTrace.startNewSubPath(
+        graph.getX(), graph.getCentreY() + 15.0f);
+
+    referenceTrace.lineTo(
+        graph.getX() + graph.getWidth() * 0.18f,
+        graph.getCentreY() - 12.0f);
+
+    referenceTrace.lineTo(
+        graph.getX() + graph.getWidth() * 0.34f,
+        graph.getCentreY() + 4.0f);
+
+    referenceTrace.lineTo(
+        graph.getX() + graph.getWidth() * 0.51f,
+        graph.getCentreY() - 22.0f);
+
+    referenceTrace.lineTo(
+        graph.getX() + graph.getWidth() * 0.70f,
+        graph.getCentreY() - 8.0f);
+
+    referenceTrace.lineTo(
+        graph.getX() + graph.getWidth() * 0.86f,
+        graph.getCentreY() + 10.0f);
+
+    referenceTrace.lineTo(
+        graph.getRight(),
+        graph.getCentreY() - 2.0f);
+
+    g.setColour(cyan.withAlpha(0.16f));
+    g.strokePath(referenceTrace, juce::PathStrokeType(9.0f));
+
+    g.setColour(cyan.withAlpha(0.65f));
+    g.strokePath(referenceTrace, juce::PathStrokeType(3.0f));
+
+    g.setColour(juce::Colour(0xffffd078));
+    g.setFont(juce::Font(15.0f, juce::Font::bold));
+    g.drawText("PITCH TRACKING", 730, 354, 180, 25,
+               juce::Justification::centredRight);
+
+    // Piano keyboard frame
+    drawMetalBorder(g, {143.0f, 408.0f, 675.0f, 112.0f}, 9.0f);
+
+    const float keyboardX = 148.0f;
+    const float keyboardY = 413.0f;
+    const float keyboardWidth = 665.0f;
+    const float keyboardHeight = 102.0f;
+    const float whiteKeyWidth = keyboardWidth / 14.0f;
+
+    g.setColour(juce::Colour(0xffa18d70));
+    g.fillRoundedRectangle(
+        keyboardX, keyboardY,
+        keyboardWidth, keyboardHeight, 4.0f);
+
+    // Fourteen white keys: two octaves
+    for (int i = 0; i < 14; ++i)
+    {
+        juce::Rectangle<float> key(
+            keyboardX + i * whiteKeyWidth + 1.0f,
+            keyboardY + 1.0f,
+            whiteKeyWidth - 2.0f,
+            keyboardHeight - 3.0f);
+
+        juce::ColourGradient keyGradient(
+            juce::Colour(0xffffffff), key.getX(), key.getY(),
+            juce::Colour(0xffe7ddce), key.getX(), key.getBottom(),
+            false);
+
+        g.setGradientFill(keyGradient);
+        g.fillRoundedRectangle(key, 2.0f);
+
+        g.setColour(juce::Colour(0xffb3a58f));
+        g.drawRoundedRectangle(key, 2.0f, 0.7f);
+    }
+
+    // Black keys in the two-octave pattern
+    const int blackKeyPositions[] = {0, 1, 3, 4, 5, 7, 8, 10, 11, 12};
+
+    juce::ColourGradient blackGradient(
+        juce::Colour(0xff343638), 0.0f, keyboardY,
+        juce::Colour(0xff080a0c), 0.0f,
+        keyboardY + 61.0f, false);
+
+    for (int position : blackKeyPositions)
+    {
+        const float x = keyboardX
+            + (position + 1) * whiteKeyWidth
+            - whiteKeyWidth * 0.32f;
+
+        g.setGradientFill(blackGradient);
+        g.fillRoundedRectangle(
+            x, keyboardY, whiteKeyWidth * 0.64f, 62.0f, 3.0f);
+
+        g.setColour(juce::Colour(0xff555555));
+        g.drawRoundedRectangle(
+            x, keyboardY, whiteKeyWidth * 0.64f, 62.0f, 3.0f, 1.0f);
+    }
+
+    // Tuning controls divider and heading
+    drawMetalBorder(g, {24.0f, 535.0f, 215.0f, 27.0f}, 10.0f);
+
+    g.setColour(juce::Colour(0xff4b351c));
+    g.setFont(juce::Font(19.0f, juce::Font::bold));
+    g.drawText("TUNING CONTROLS", 32, 535, 200, 27,
+               juce::Justification::centred);
 
     g.setColour(gold);
-    g.setFont(12.0f);
-    g.drawText("PITCH TRACKING",
-               graph.removeFromBottom(20.0f).toNearestInt(),
-               juce::Justification::right);
+    g.fillRect(239.0f, 547.0f, 696.0f, 2.0f);
 
-    auto keyboard = juce::Rectangle<float>(
-        25.0f, 315.0f,
-        getWidth() - 50.0f,
-        95.0f);
-
-    g.setColour(juce::Colour(0xffd8d0c2));
-    g.fillRoundedRectangle(keyboard, 7.0f);
-
-    const int whiteKeys = 14;
-    const float keyWidth = keyboard.getWidth()
-        / static_cast<float>(whiteKeys);
-
-    g.setColour(juce::Colour(0xfffaf8f2));
-
-    for (int i = 0; i < whiteKeys; ++i)
-    {
-        auto key = juce::Rectangle<float>(
-            keyboard.getX() + i * keyWidth,
-            keyboard.getY(),
-            keyWidth,
-            keyboard.getHeight());
-
-        g.fillRect(key.reduced(1.0f));
-        g.setColour(juce::Colour(0xffb6afa3));
-        g.drawRect(key, 0.7f);
-        g.setColour(juce::Colour(0xfffaf8f2));
-    }
-
-    const int blackPattern[] = {1, 2, 4, 5, 6};
-
-    g.setColour(juce::Colour(0xff15191e));
-
-    for (int octave = 0; octave < 2; ++octave)
-    {
-        for (int note : blackPattern)
-        {
-            const float x = keyboard.getX()
-                + (octave * 7 + note) * keyWidth
-                - keyWidth * 0.30f;
-
-            g.fillRoundedRectangle(
-                x, keyboard.getY(),
-                keyWidth * 0.60f,
-                keyboard.getHeight() * 0.58f,
-                2.0f);
-        }
-    }
-
-    g.setColour(juce::Colour(0xffa98a56));
-    g.setFont(12.0f);
-    g.drawText("TUNING CONTROLS",
-               25, 420, getWidth() - 50, 22,
-               juce::Justification::centredLeft);
+    // Lower chassis highlight
+    g.setColour(juce::Colour(0xff987344));
+    g.drawRoundedRectangle(
+        12.0f, 746.0f, 936.0f, 7.0f, 3.0f, 1.0f);
 }
 
 void PJESTuneAudioProcessorEditor::resized()
 {
-    auto area = getLocalBounds().reduced(25);
+    const float sx = static_cast<float>(getWidth()) / designWidth;
+    const float sy = static_cast<float>(getHeight()) / designHeight;
 
-    auto header = area.removeFromTop(65);
+    auto scaledBounds = [sx, sy](float x, float y, float w, float h)
+    {
+        return juce::Rectangle<int>(
+            juce::roundToInt(x * sx),
+            juce::roundToInt(y * sy),
+            juce::roundToInt(w * sx),
+            juce::roundToInt(h * sy));
+    };
 
-    titleLabel.setBounds(header.removeFromLeft(250));
-    subtitleLabel.setBounds(header.removeFromLeft(300));
+    titleLabel.setBounds(scaledBounds(280, 51, 400, 57));
+    subtitleLabel.setBounds(scaledBounds(260, 108, 440, 31));
 
-    engineButton.setBounds(header.removeFromRight(110));
+    pitchLabel.setBounds(scaledBounds(48, 219, 172, 29));
+    pitchValueLabel.setBounds(scaledBounds(48, 254, 172, 59));
 
-    pitchLabel.setBounds(35, 125, 140, 25);
-    pitchValueLabel.setBounds(35, 155, 140, 65);
+    keyLabel.setBounds(scaledBounds(25, 420, 105, 27));
+    keySelector.setBounds(scaledBounds(25, 449, 105, 42));
 
-    keyLabel.setBounds(getWidth() - 260, 125, 90, 25);
-    keySelector.setBounds(getWidth() - 260, 152, 90, 32);
+    scaleLabel.setBounds(scaledBounds(830, 420, 105, 27));
+    scaleSelector.setBounds(scaledBounds(830, 449, 105, 42));
 
-    scaleLabel.setBounds(getWidth() - 155, 125, 120, 25);
-    scaleSelector.setBounds(getWidth() - 155, 152, 120, 32);
-
-    auto controls = juce::Rectangle<int>(
-        25, 435, getWidth() - 50, 215);
-
-    const int gap = 12;
-    const int knobWidth = (controls.getWidth() - gap * 5) / 6;
+    engineButton.setBounds(scaledBounds(700, 72, 125, 45));
+    formantButton.setBounds(scaledBounds(834, 72, 99, 45));
 
     juce::Slider* knobs[] = {
         &speedSlider, &strengthSlider, &humanizeSlider,
         &sustainSlider, &shiftSlider, &mixSlider
     };
 
+    const float knobWidth = 118.0f;
+    const float knobGap = 28.0f;
+    const float firstX = 37.0f;
+
     for (int i = 0; i < 6; ++i)
     {
-        const int x = controls.getX() + i * (knobWidth + gap);
+        const float x = firstX + i * (knobWidth + knobGap);
 
         knobs[i]->setBounds(
-            x, controls.getY(), knobWidth, 120);
+            scaledBounds(x, 565, knobWidth, 101));
 
         knobNameLabels[i].setBounds(
-            x, controls.getY() + 120, knobWidth, 20);
+            scaledBounds(x, 665, knobWidth, 26));
 
         knobValueLabels[i].setBounds(
-            x + (knobWidth - 76) / 2,
-            controls.getY() + 143,
-            76, 24);
+            scaledBounds(x + 15.0f, 696, 88.0f, 36.0f));
     }
-
-    formantButton.setBounds(
-        getWidth() - 155, getHeight() - 45, 120, 28);
 }
