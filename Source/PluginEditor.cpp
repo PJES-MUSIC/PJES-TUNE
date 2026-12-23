@@ -124,6 +124,9 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
     formantButton.setColour(
         juce::ToggleButton::tickColourId, cyan);
 
+    engineButton.setLookAndFeel(&knobLookAndFeel);
+    formantButton.setLookAndFeel(&knobLookAndFeel);
+
     addAndMakeVisible(engineButton);
     addAndMakeVisible(formantButton);
 
@@ -174,14 +177,17 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
             juce::Font(17.0f, juce::Font::bold));
 
         knobValueLabels[i].setColour(
-            juce::Label::backgroundColourId, lightCream);
+            juce::Label::backgroundColourId,
+            juce::Colours::transparentBlack);
         knobValueLabels[i].setColour(
-            juce::Label::textColourId, charcoal);
+            juce::Label::textColourId,
+            juce::Colour(0xffffe7ad));
         knobValueLabels[i].setColour(
-            juce::Label::outlineColourId, darkGold);
+            juce::Label::outlineColourId,
+            juce::Colours::transparentBlack);
         knobValueLabels[i].setBorderSize(
-            juce::BorderSize<int>(2));
-        knobValueLabels[i].setOpaque(true);
+            juce::BorderSize<int>(0));
+        knobValueLabels[i].setOpaque(false);
 
         addAndMakeVisible(knobNameLabels[i]);
         addAndMakeVisible(knobValueLabels[i]);
@@ -327,15 +333,6 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
     g.setColour(juce::Colour(0xff345467));
     g.drawRoundedRectangle(42.0f, 205.0f, 184.0f, 162.0f, 12.0f, 1.0f);
 
-    g.setColour(lightCream);
-    g.setFont(juce::Font(18.0f, juce::Font::bold));
-    g.drawText("INPUT PITCH", 48, 219, 172, 29,
-               juce::Justification::centred);
-
-    g.setColour(cyan);
-    g.setFont(juce::Font(44.0f, juce::Font::bold));
-    g.drawText("--", 48, 254, 172, 59,
-               juce::Justification::centred);
 
     g.setFont(juce::Font(19.0f, juce::Font::bold));
     g.drawText("--- Hz", 48, 319, 172, 31,
@@ -488,6 +485,33 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(gold);
     g.fillRect(239.0f, 547.0f, 696.0f, 2.0f);
+
+    // Six recessed metallic knob-value windows
+    for (int i = 0; i < 6; ++i)
+    {
+        const float x = 37.0f + i * 146.0f + 15.0f;
+        const juce::Rectangle<float> panel(x, 696.0f, 88.0f, 36.0f);
+
+        g.setColour(juce::Colour(0x55000000));
+        g.fillRoundedRectangle(panel.translated(0.0f, 2.0f), 5.0f);
+
+        juce::ColourGradient metalEdge(
+            juce::Colour(0xffffe8b4), x, 696.0f,
+            juce::Colour(0xff79501f), x, 732.0f, false);
+        metalEdge.addColour(0.45, juce::Colour(0xffc99a50));
+
+        g.setGradientFill(metalEdge);
+        g.fillRoundedRectangle(panel, 5.0f);
+
+        g.setColour(juce::Colour(0xff171719));
+        g.fillRoundedRectangle(panel.reduced(2.0f), 3.5f);
+
+        g.setColour(juce::Colour(0xff51402a));
+        g.drawRoundedRectangle(panel.reduced(3.0f), 3.0f, 0.8f);
+
+        g.setColour(juce::Colours::white.withAlpha(0.20f));
+        g.drawLine(x + 7.0f, 698.5f, x + 81.0f, 698.5f, 0.8f);
+    }
 
     // Lower chassis highlight
     g.setColour(juce::Colour(0xff987344));
