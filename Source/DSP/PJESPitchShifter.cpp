@@ -284,6 +284,8 @@ void PJESPitchShifter::processFrame(
 
     fft.performRealOnlyInverseTransform(fftData.data());
 
+    window.multiplyWithWindowingTable(fftData.data(), fftSize);
+
     // JUCE's inverse FFT is already normalized by 1 / fftSize.
     // With a Hann window and four-way overlap, use the
     // corresponding overlap-add compensation.
@@ -296,7 +298,6 @@ void PJESPitchShifter::processFrame(
 
         state.outputFifo[static_cast<size_t>(outputIndex)] +=
             fftData[static_cast<size_t>(i)]
-            * normalization
-            * window.getWindowingTable()[i];
+            * normalization;
     }
 }

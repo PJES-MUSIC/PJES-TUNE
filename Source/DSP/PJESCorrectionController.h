@@ -6,6 +6,7 @@
 class PJESCorrectionController
 {
 public:
+    PJESCorrectionController() = default;
     void prepare(double sampleRate);
     void reset();
 
