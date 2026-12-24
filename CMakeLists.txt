@@ -48,6 +48,10 @@ juce_add_plugin(PJES_TUNE
 target_sources(PJES_TUNE PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/DSP/PJESPitchDetector.cpp
+    Source/DSP/PJESNoteMapper.cpp
+    Source/DSP/PJESCorrectionController.cpp
+    Source/DSP/PJESPitchShifter.cpp
 )
 
 target_include_directories(PJES_TUNE PRIVATE

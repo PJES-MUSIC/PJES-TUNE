@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include <cmath>
+
 namespace
 {
     constexpr int designWidth = 960;
@@ -64,6 +66,10 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
     pitchValueLabel.setFont(juce::Font(51.0f, juce::Font::bold));
     pitchValueLabel.setColour(juce::Label::textColourId, cyan);
 
+    configureLabel(frequencyValueLabel, "-- Hz");
+    frequencyValueLabel.setFont(juce::Font(19.0f, juce::Font::bold));
+    frequencyValueLabel.setColour(juce::Label::textColourId, lightCream);
+
     configureLabel(keyLabel, "KEY");
     configureLabel(scaleLabel, "SCALE");
 
@@ -72,7 +78,7 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
 
     for (auto* label : {
         &titleLabel, &subtitleLabel, &pitchLabel,
-        &pitchValueLabel, &keyLabel, &scaleLabel
+        &pitchValueLabel, &frequencyValueLabel, &keyLabel, &scaleLabel
     })
         addAndMakeVisible(*label);
 
@@ -224,6 +230,8 @@ PJESTuneAudioProcessorEditor::PJESTuneAudioProcessorEditor(
     formantAttachment =
         std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
             state, "FORMANT", formantButton);
+
+    startTimerHz(30);
 }
 
 void PJESTuneAudioProcessorEditor::configureKnob(
@@ -334,9 +342,6 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawRoundedRectangle(42.0f, 205.0f, 184.0f, 162.0f, 12.0f, 1.0f);
 
 
-    g.setFont(juce::Font(19.0f, juce::Font::bold));
-    g.drawText("--- Hz", 48, 319, 172, 31,
-               juce::Justification::centred);
 
     // Pitch graph
     juce::Rectangle<float> graph(287.0f, 204.0f, 624.0f, 145.0f);
@@ -538,6 +543,7 @@ void PJESTuneAudioProcessorEditor::resized()
 
     pitchLabel.setBounds(scaledBounds(48, 219, 172, 29));
     pitchValueLabel.setBounds(scaledBounds(48, 254, 172, 59));
+    frequencyValueLabel.setBounds(scaledBounds(48, 319, 172, 31));
 
     keyLabel.setBounds(scaledBounds(25, 420, 105, 27));
     keySelector.setBounds(scaledBounds(25, 449, 105, 42));
@@ -570,4 +576,40 @@ void PJESTuneAudioProcessorEditor::resized()
         knobValueLabels[i].setBounds(
             scaledBounds(x + 15.0f, 696, 88.0f, 36.0f));
     }
+}
+
+void PJESTuneAudioProcessorEditor::timerCallback()
+{
+    const float frequency = audioProcessor.getDetectedFrequencyHz();
+    const float confidence = audioProcessor.getPitchConfidence();
+    const bool voiced = audioProcessor.isPitchVoiced();
+
+    if (!voiced || frequency <= 0.0f || confidence < 0.5f)
+    {
+        pitchValueLabel.setText("--", juce::dontSendNotification);
+        frequencyValueLabel.setText("-- Hz", juce::dontSendNotification);
+        return;
+    }
+
+    static const char* noteNames[] =
+    {
+        "C", "C#", "D", "D#", "E", "F",
+        "F#", "G", "G#", "A", "A#", "B"
+    };
+
+    const float midiNote =
+        69.0f + 12.0f * std::log2(frequency / 440.0f);
+
+    const int nearestNote = juce::roundToInt(midiNote);
+    const int noteIndex = (nearestNote % 12 + 12) % 12;
+    const int octave = nearestNote / 12 - 1;
+
+    const juce::String noteText =
+        juce::String(noteNames[noteIndex])
+        + juce::String(octave);
+
+    pitchValueLabel.setText(noteText, juce::dontSendNotification);
+    frequencyValueLabel.setText(
+        juce::String(frequency, 1) + " Hz",
+        juce::dontSendNotification);
 }

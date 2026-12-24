@@ -87,7 +87,23 @@ PJESTuneAudioProcessor::createParameterLayout()
 void PJESTuneAudioProcessor::prepareToPlay(
     double sampleRate, int samplesPerBlock)
 {
-    juce::ignoreUnused(sampleRate, samplesPerBlock);
+    pitchDetector.prepare(sampleRate, samplesPerBlock);
+    correctionController.prepare(sampleRate);
+    pitchShifter.prepare(
+        sampleRate, samplesPerBlock, getTotalNumOutputChannels());
+
+    dryBuffer.setSize(
+        getTotalNumOutputChannels(),
+        samplesPerBlock,
+        false, false, true);
+    dryBuffer.clear();
+
+    detectedFrequencyHz.store(0.0f, std::memory_order_relaxed);
+    pitchConfidence.store(0.0f, std::memory_order_relaxed);
+    pitchVoiced.store(false, std::memory_order_relaxed);
+    targetMidiNote.store(-1, std::memory_order_relaxed);
+    correctionSemitones.store(0.0f, std::memory_order_relaxed);
+    appliedCorrectionSemitones.store(0.0f, std::memory_order_relaxed);
 }
 
 void PJESTuneAudioProcessor::releaseResources()
@@ -110,8 +126,102 @@ void PJESTuneAudioProcessor::processBlock(
         buffer.clear(channel, 0, buffer.getNumSamples());
     }
 
-    // Initial pass-through processor.
-    // Pitch correction DSP will be implemented in separate modules.
+    // Analyse the incoming vocal without changing the audio.
+    const auto pitch = pitchDetector.process(buffer);
+
+    detectedFrequencyHz.store(
+        pitch.frequencyHz, std::memory_order_relaxed);
+
+    pitchConfidence.store(
+        pitch.confidence, std::memory_order_relaxed);
+
+    pitchVoiced.store(
+        pitch.voiced, std::memory_order_relaxed);
+
+    if (pitch.voiced && pitch.frequencyHz > 0.0f)
+    {
+        const int keyIndex = static_cast<int>(
+            parameters.getRawParameterValue("KEY")->load());
+
+        const int scaleIndex = static_cast<int>(
+            parameters.getRawParameterValue("SCALE")->load());
+
+        const auto mappedPitch = noteMapper.mapNote(
+            pitch.frequencyHz, keyIndex, scaleIndex);
+
+        targetMidiNote.store(
+            mappedPitch.valid ? mappedPitch.targetMidiNote : -1,
+            std::memory_order_relaxed);
+
+        correctionSemitones.store(
+            mappedPitch.valid ? mappedPitch.correctionSemitones : 0.0f,
+            std::memory_order_relaxed);
+    }
+    else
+    {
+        targetMidiNote.store(-1, std::memory_order_relaxed);
+        correctionSemitones.store(0.0f, std::memory_order_relaxed);
+    }
+
+    const float speed = parameters.getRawParameterValue("SPEED")->load();
+    const float strength = parameters.getRawParameterValue("STRENGTH")->load();
+    const float humanize = parameters.getRawParameterValue("HUMANIZE")->load();
+    const float sustain = parameters.getRawParameterValue("SUSTAIN")->load();
+
+    const float appliedCorrection = correctionController.process(
+        correctionSemitones.load(std::memory_order_relaxed),
+        pitch.voiced,
+        speed,
+        strength,
+        humanize,
+        sustain,
+        buffer.getNumSamples());
+
+    appliedCorrectionSemitones.store(
+        appliedCorrection, std::memory_order_relaxed);
+
+    const bool engineEnabled =
+        parameters.getRawParameterValue("ENGINE_ENABLED")->load() > 0.5f;
+
+    const int numSamples = buffer.getNumSamples();
+    const int numChannels = buffer.getNumChannels();
+
+    // Keep the original signal available for the MIX control.
+    // Never resize buffers inside the audio callback.
+    if (engineEnabled
+        && numSamples > 0
+        && numSamples <= dryBuffer.getNumSamples()
+        && numChannels <= dryBuffer.getNumChannels())
+    {
+        for (int channel = 0; channel < numChannels; ++channel)
+            dryBuffer.copyFrom(
+                channel, 0, buffer, channel, 0, numSamples);
+
+        const float manualShift =
+            parameters.getRawParameterValue("SHIFT")->load();
+
+        const float totalShift = juce::jlimit(
+            -12.0f, 12.0f, appliedCorrection + manualShift);
+
+        pitchShifter.process(buffer, totalShift);
+
+        const float wetAmount = juce::jlimit(
+            0.0f, 1.0f,
+            parameters.getRawParameterValue("MIX")->load() / 100.0f);
+
+        const float dryAmount = 1.0f - wetAmount;
+
+        for (int channel = 0; channel < numChannels; ++channel)
+        {
+            auto* output = buffer.getWritePointer(channel);
+            const auto* dry = dryBuffer.getReadPointer(channel);
+
+            for (int sample = 0; sample < numSamples; ++sample)
+                output[sample] =
+                    dry[sample] * dryAmount
+                    + output[sample] * wetAmount;
+        }
+    }
 }
 
 juce::AudioProcessorEditor*

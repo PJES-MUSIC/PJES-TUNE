@@ -3,7 +3,7 @@
 #include "PluginProcessor.h"
 #include "UI/PJESTuneLookAndFeel.h"
 
-class PJESTuneAudioProcessorEditor : public juce::AudioProcessorEditor
+class PJESTuneAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit PJESTuneAudioProcessorEditor(PJESTuneAudioProcessor&);
@@ -11,6 +11,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void timerCallback() override;
 
 private:
     PJESTuneAudioProcessor& audioProcessor;
@@ -19,6 +20,7 @@ private:
     juce::Label subtitleLabel;
     juce::Label pitchLabel;
     juce::Label pitchValueLabel;
+    juce::Label frequencyValueLabel;
     juce::Label keyLabel;
     juce::Label scaleLabel;
 
