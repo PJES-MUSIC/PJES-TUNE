@@ -3,6 +3,8 @@
 #include "PluginProcessor.h"
 #include "UI/PJESTuneLookAndFeel.h"
 
+#include <array>
+
 class PJESTuneAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -21,6 +23,12 @@ private:
     juce::Label pitchLabel;
     juce::Label pitchValueLabel;
     juce::Label frequencyValueLabel;
+
+    static constexpr int pitchHistorySize = 120;
+    std::array<float, pitchHistorySize> pitchHistory {};
+    std::array<bool, pitchHistorySize> pitchHistoryValid {};
+    int pitchHistoryPosition = 0;
+
     juce::Label keyLabel;
     juce::Label scaleLabel;
 

@@ -381,41 +381,55 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
                    juce::Justification::centred);
     }
 
-    // Neutral graph reference trace.
-    // Actual pitch tracking will be connected in the DSP stage.
-    juce::Path referenceTrace;
-    referenceTrace.startNewSubPath(
-        graph.getX(), graph.getCentreY() + 15.0f);
+    // Live vocal pitch history.
+    juce::Path livePitchTrace;
+    bool traceStarted = false;
 
-    referenceTrace.lineTo(
-        graph.getX() + graph.getWidth() * 0.18f,
-        graph.getCentreY() - 12.0f);
+    constexpr float lowestMidiNote = 36.0f;  // C2
+    constexpr float highestMidiNote = 72.0f; // C5
 
-    referenceTrace.lineTo(
-        graph.getX() + graph.getWidth() * 0.34f,
-        graph.getCentreY() + 4.0f);
+    for (int i = 0; i < pitchHistorySize; ++i)
+    {
+        const int historyIndex =
+            (pitchHistoryPosition + i) % pitchHistorySize;
 
-    referenceTrace.lineTo(
-        graph.getX() + graph.getWidth() * 0.51f,
-        graph.getCentreY() - 22.0f);
+        if (!pitchHistoryValid[static_cast<size_t>(historyIndex)])
+        {
+            traceStarted = false;
+            continue;
+        }
 
-    referenceTrace.lineTo(
-        graph.getX() + graph.getWidth() * 0.70f,
-        graph.getCentreY() - 8.0f);
+        const float midiNote =
+            pitchHistory[static_cast<size_t>(historyIndex)];
 
-    referenceTrace.lineTo(
-        graph.getX() + graph.getWidth() * 0.86f,
-        graph.getCentreY() + 10.0f);
+        const float normalizedPitch = juce::jlimit(
+            0.0f, 1.0f,
+            (midiNote - lowestMidiNote)
+            / (highestMidiNote - lowestMidiNote));
 
-    referenceTrace.lineTo(
-        graph.getRight(),
-        graph.getCentreY() - 2.0f);
+        const float x = graph.getX()
+            + graph.getWidth() * static_cast<float>(i)
+              / static_cast<float>(pitchHistorySize - 1);
+
+        const float y = graph.getBottom()
+            - normalizedPitch * graph.getHeight();
+
+        if (!traceStarted)
+        {
+            livePitchTrace.startNewSubPath(x, y);
+            traceStarted = true;
+        }
+        else
+        {
+            livePitchTrace.lineTo(x, y);
+        }
+    }
 
     g.setColour(cyan.withAlpha(0.16f));
-    g.strokePath(referenceTrace, juce::PathStrokeType(9.0f));
+    g.strokePath(livePitchTrace, juce::PathStrokeType(9.0f));
 
-    g.setColour(cyan.withAlpha(0.65f));
-    g.strokePath(referenceTrace, juce::PathStrokeType(3.0f));
+    g.setColour(cyan);
+    g.strokePath(livePitchTrace, juce::PathStrokeType(2.5f));
 
     g.setColour(juce::Colour(0xffffd078));
     g.setFont(juce::Font(15.0f, juce::Font::bold));
@@ -584,10 +598,27 @@ void PJESTuneAudioProcessorEditor::timerCallback()
     const float confidence = audioProcessor.getPitchConfidence();
     const bool voiced = audioProcessor.isPitchVoiced();
 
-    if (!voiced || frequency <= 0.0f || confidence < 0.5f)
+    const bool validPitch =
+        voiced && frequency > 0.0f
+        && std::isfinite(frequency) && confidence >= 0.5f;
+
+    pitchHistoryValid[static_cast<size_t>(pitchHistoryPosition)] =
+        validPitch;
+
+    if (validPitch)
+    {
+        pitchHistory[static_cast<size_t>(pitchHistoryPosition)] =
+            69.0f + 12.0f * std::log2(frequency / 440.0f);
+    }
+
+    pitchHistoryPosition =
+        (pitchHistoryPosition + 1) % pitchHistorySize;
+
+    if (!validPitch)
     {
         pitchValueLabel.setText("--", juce::dontSendNotification);
         frequencyValueLabel.setText("-- Hz", juce::dontSendNotification);
+        repaint();
         return;
     }
 
@@ -612,4 +643,6 @@ void PJESTuneAudioProcessorEditor::timerCallback()
     frequencyValueLabel.setText(
         juce::String(frequency, 1) + " Hz",
         juce::dontSendNotification);
+
+    repaint();
 }
