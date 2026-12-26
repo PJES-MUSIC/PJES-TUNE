@@ -30,6 +30,7 @@ private:
     int samplesSinceAnalysis = 0;
     int samplesWritten = 0;
     int decimationCount = 0;
+    int decimationChannel = -1;
     float decimationAccumulator = 0.0f;
 
     std::vector<float> analysisBuffer;

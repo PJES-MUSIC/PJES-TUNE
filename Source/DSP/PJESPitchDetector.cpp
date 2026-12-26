@@ -30,6 +30,7 @@ void PJESPitchDetector::reset()
     samplesSinceAnalysis = 0;
     samplesWritten = 0;
     decimationCount = 0;
+    decimationChannel = -1;
     decimationAccumulator = 0.0f;
 
     latestResult = {};
@@ -44,14 +45,41 @@ PJESPitchDetector::process(const juce::AudioBuffer<float>& buffer)
     if (channels == 0 || analysisBuffer.size() != analysisSize)
         return latestResult;
 
+    // Analyse the strongest input channel instead of averaging channels.
+    // This avoids cancellation when stereo vocal channels are out of phase.
+    int strongestChannel = 0;
+    double strongestChannelEnergy = -1.0;
+
+    for (int channel = 0; channel < channels; ++channel)
+    {
+        double channelEnergy = 0.0;
+
+        for (int sample = 0; sample < numSamples; ++sample)
+        {
+            const double value = buffer.getSample(channel, sample);
+            channelEnergy += value * value;
+        }
+
+        if (channelEnergy > strongestChannelEnergy)
+        {
+            strongestChannelEnergy = channelEnergy;
+            strongestChannel = channel;
+        }
+    }
+
+    // Never combine a partial decimation group from different channels.
+    if (decimationCount > 0 && decimationChannel != strongestChannel)
+    {
+        decimationCount = 0;
+        decimationAccumulator = 0.0f;
+    }
+
+    decimationChannel = strongestChannel;
+
     for (int sample = 0; sample < numSamples; ++sample)
     {
-        float monoSample = 0.0f;
-
-        for (int channel = 0; channel < channels; ++channel)
-            monoSample += buffer.getSample(channel, sample);
-
-        monoSample /= static_cast<float>(channels);
+        const float monoSample =
+            buffer.getSample(strongestChannel, sample);
 
         decimationAccumulator += monoSample;
         ++decimationCount;
@@ -166,16 +194,8 @@ void PJESPitchDetector::analyse()
 
     if (bestLag < 0)
     {
-        bestLag = minimumLag;
-
-        for (int lag = minimumLag + 1; lag <= maximumLag; ++lag)
-        {
-            if (cumulativeMeanBuffer[static_cast<size_t>(lag)]
-                < cumulativeMeanBuffer[static_cast<size_t>(bestLag)])
-            {
-                bestLag = lag;
-            }
-        }
+        latestResult = {};
+        return;
     }
 
     const float minimumDifference =

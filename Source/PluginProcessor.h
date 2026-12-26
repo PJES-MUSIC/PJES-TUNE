@@ -79,6 +79,8 @@ private:
     PJESCorrectionController correctionController;
     PJESPitchShifter pitchShifter;
     juce::AudioBuffer<float> dryBuffer;
+    juce::AudioBuffer<float> dryDelayBuffer;
+    int dryDelayPosition = 0;
 
     std::atomic<float> detectedFrequencyHz { 0.0f };
     std::atomic<float> pitchConfidence { 0.0f };

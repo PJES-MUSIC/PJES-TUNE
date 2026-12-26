@@ -383,6 +383,8 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
 
     // Live vocal pitch history.
     juce::Path livePitchTrace;
+    juce::Path pitchMarkers;
+    juce::Path pitchMarkerGlows;
     bool traceStarted = false;
 
     constexpr float lowestMidiNote = 36.0f;  // C2
@@ -423,13 +425,25 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
         {
             livePitchTrace.lineTo(x, y);
         }
+
+        // Visible markers ensure isolated valid samples are still displayed.
+        pitchMarkerGlows.addEllipse(x - 5.0f, y - 5.0f, 10.0f, 10.0f);
+        pitchMarkers.addEllipse(x - 2.2f, y - 2.2f, 4.4f, 4.4f);
     }
+
+    // Keep all pitch graphics inside the monitor display.
+    g.saveState();
+    g.reduceClipRegion(graph.toNearestInt());
 
     g.setColour(cyan.withAlpha(0.16f));
     g.strokePath(livePitchTrace, juce::PathStrokeType(9.0f));
+    g.fillPath(pitchMarkerGlows);
 
     g.setColour(cyan);
     g.strokePath(livePitchTrace, juce::PathStrokeType(2.5f));
+    g.fillPath(pitchMarkers);
+
+    g.restoreState();
 
     g.setColour(juce::Colour(0xffffd078));
     g.setFont(juce::Font(15.0f, juce::Font::bold));
@@ -469,6 +483,18 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
 
         g.setColour(juce::Colour(0xffb3a58f));
         g.drawRoundedRectangle(key, 2.0f, 0.7f);
+
+        static const char* whiteNoteNames[] =
+        {
+            "C", "D", "E", "F", "G", "A", "B"
+        };
+
+        g.setColour(juce::Colour(0xff493a29));
+        g.setFont(juce::Font(10.0f, juce::Font::bold));
+        g.drawText(
+            whiteNoteNames[i % 7],
+            key.withY(key.getBottom() - 19.0f).withHeight(15.0f),
+            juce::Justification::centred);
     }
 
     // Black keys in the two-octave pattern
@@ -492,6 +518,20 @@ void PJESTuneAudioProcessorEditor::paint(juce::Graphics& g)
         g.setColour(juce::Colour(0xff555555));
         g.drawRoundedRectangle(
             x, keyboardY, whiteKeyWidth * 0.64f, 62.0f, 3.0f, 1.0f);
+
+        static const char* blackNoteNames[] =
+        {
+            "C#", "D#", "", "F#", "G#", "A#", ""
+        };
+
+        g.setColour(juce::Colour(0xfff4eee5));
+        g.setFont(juce::Font(8.0f, juce::Font::bold));
+        g.drawText(
+            blackNoteNames[position % 7],
+            juce::Rectangle<float>(
+                x + 1.0f, keyboardY + 43.0f,
+                whiteKeyWidth * 0.64f - 2.0f, 13.0f),
+            juce::Justification::centred);
     }
 
     // Tuning controls divider and heading
@@ -600,7 +640,7 @@ void PJESTuneAudioProcessorEditor::timerCallback()
 
     const bool validPitch =
         voiced && frequency > 0.0f
-        && std::isfinite(frequency) && confidence >= 0.5f;
+        && std::isfinite(frequency) && confidence >= 0.25f;
 
     pitchHistoryValid[static_cast<size_t>(pitchHistoryPosition)] =
         validPitch;

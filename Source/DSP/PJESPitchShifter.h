@@ -17,7 +17,8 @@ public:
 
     void process(
         juce::AudioBuffer<float>& buffer,
-        float pitchShiftSemitones);
+        float pitchShiftSemitones,
+        bool preserveFormants);
 
     int getLatencySamples() const
     {
@@ -37,12 +38,17 @@ private:
         std::vector<float> outputFifo;
         std::vector<float> fftData;
         std::vector<float> lastPhase;
-        std::vector<float> sumPhase;
+        std::vector<float> analysisPhase;
+        std::vector<float> mappedPhase;
+        std::vector<float> synthesisPhase;
+        std::vector<float> dominantMagnitude;
+        std::vector<int> peakForBin;
+        std::vector<unsigned char> synthesisPhaseInitialized;
         std::vector<float> analysisMagnitude;
+        std::vector<float> analysisEnvelope;
         std::vector<float> analysisFrequency;
         std::vector<float> synthesisMagnitude;
         std::vector<float> synthesisFrequency;
-        std::vector<float> overlapBuffer;
 
         int inputPosition = 0;
         int outputPosition = 0;
@@ -54,11 +60,13 @@ private:
         ChannelState& state,
         float* channelData,
         int numSamples,
-        float pitchRatio);
+        float pitchRatio,
+        bool preserveFormants);
 
     void processFrame(
         ChannelState& state,
-        float pitchRatio);
+        float pitchRatio,
+        bool preserveFormants);
 
     double currentSampleRate = 44100.0;
 

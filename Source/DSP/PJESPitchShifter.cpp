@@ -23,12 +23,17 @@ void PJESPitchShifter::prepare(
         state.outputFifo.assign(fftSize, 0.0f);
         state.fftData.assign(2 * fftSize, 0.0f);
         state.lastPhase.assign(numberOfBins, 0.0f);
-        state.sumPhase.assign(numberOfBins, 0.0f);
+        state.analysisPhase.assign(numberOfBins, 0.0f);
+        state.mappedPhase.assign(numberOfBins, 0.0f);
+        state.synthesisPhase.assign(numberOfBins, 0.0f);
+        state.dominantMagnitude.assign(numberOfBins, 0.0f);
+        state.peakForBin.assign(numberOfBins, -1);
+        state.synthesisPhaseInitialized.assign(numberOfBins, 0);
         state.analysisMagnitude.assign(numberOfBins, 0.0f);
+        state.analysisEnvelope.assign(numberOfBins, 0.0f);
         state.analysisFrequency.assign(numberOfBins, 0.0f);
         state.synthesisMagnitude.assign(numberOfBins, 0.0f);
         state.synthesisFrequency.assign(numberOfBins, 0.0f);
-        state.overlapBuffer.assign(fftSize, 0.0f);
 
         state.inputPosition = 0;
         state.outputPosition = 0;
@@ -51,10 +56,18 @@ void PJESPitchShifter::reset()
                   state.fftData.end(), 0.0f);
         std::fill(state.lastPhase.begin(),
                   state.lastPhase.end(), 0.0f);
-        std::fill(state.sumPhase.begin(),
-                  state.sumPhase.end(), 0.0f);
-        std::fill(state.overlapBuffer.begin(),
-                  state.overlapBuffer.end(), 0.0f);
+        std::fill(state.analysisPhase.begin(),
+                  state.analysisPhase.end(), 0.0f);
+        std::fill(state.mappedPhase.begin(),
+                  state.mappedPhase.end(), 0.0f);
+        std::fill(state.synthesisPhase.begin(),
+                  state.synthesisPhase.end(), 0.0f);
+        std::fill(state.dominantMagnitude.begin(),
+                  state.dominantMagnitude.end(), 0.0f);
+        std::fill(state.peakForBin.begin(),
+                  state.peakForBin.end(), -1);
+        std::fill(state.synthesisPhaseInitialized.begin(),
+                  state.synthesisPhaseInitialized.end(), 0);
 
         state.inputPosition = 0;
         state.outputPosition = 0;
@@ -67,7 +80,8 @@ void PJESPitchShifter::reset()
 
 void PJESPitchShifter::process(
     juce::AudioBuffer<float>& buffer,
-    float pitchShiftSemitones)
+    float pitchShiftSemitones,
+    bool preserveFormants)
 {
     if (channelStates.empty())
         return;
@@ -81,8 +95,15 @@ void PJESPitchShifter::process(
     const float targetRatio =
         std::pow(2.0f, pitchShiftSemitones / 12.0f);
 
+    constexpr float ratioSmoothingTimeSeconds = 0.005f;
+    const float smoothingCoefficient = 1.0f - std::exp(
+        -static_cast<float>(buffer.getNumSamples())
+        / static_cast<float>(
+            currentSampleRate * ratioSmoothingTimeSeconds));
+
     currentPitchRatio +=
-        (targetRatio - currentPitchRatio) * 0.1f;
+        (targetRatio - currentPitchRatio)
+        * smoothingCoefficient;
 
     const int channelsToProcess =
         juce::jmin(buffer.getNumChannels(),
@@ -94,7 +115,8 @@ void PJESPitchShifter::process(
             channelStates[static_cast<size_t>(channel)],
             buffer.getWritePointer(channel),
             buffer.getNumSamples(),
-            currentPitchRatio);
+            currentPitchRatio,
+            preserveFormants);
     }
 }
 
@@ -102,7 +124,8 @@ void PJESPitchShifter::processChannel(
     ChannelState& state,
     float* channelData,
     int numSamples,
-    float pitchRatio)
+    float pitchRatio,
+    bool preserveFormants)
 {
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -127,7 +150,7 @@ void PJESPitchShifter::processChannel(
 
         if (state.samplesUntilNextHop <= 0)
         {
-            processFrame(state, pitchRatio);
+            processFrame(state, pitchRatio, preserveFormants);
             state.samplesUntilNextHop = hopSize;
         }
     }
@@ -135,7 +158,8 @@ void PJESPitchShifter::processChannel(
 
 void PJESPitchShifter::processFrame(
     ChannelState& state,
-    float pitchRatio)
+    float pitchRatio,
+    bool preserveFormants)
 {
     auto& fftData = state.fftData;
 
@@ -161,34 +185,45 @@ void PJESPitchShifter::processFrame(
 
     for (int bin = 0; bin < numberOfBins; ++bin)
     {
-        const float real = fftData[
-            static_cast<size_t>(2 * bin)];
+        // JUCE exposes real-only FFT results as interleaved complex bins.
+        // DC and Nyquist have zero imaginary components.
+        const float real =
+            fftData[static_cast<size_t>(2 * bin)];
 
-        const float imag = fftData[
-            static_cast<size_t>(2 * bin + 1)];
+        const float imag =
+            (bin == 0 || bin == fftSize / 2)
+                ? 0.0f
+                : fftData[static_cast<size_t>(2 * bin + 1)];
 
         const float magnitude =
             std::sqrt(real * real + imag * imag);
 
         const float phase = std::atan2(imag, real);
 
-        float phaseDifference =
-            phase - state.lastPhase[static_cast<size_t>(bin)];
-
-        state.lastPhase[static_cast<size_t>(bin)] = phase;
+        float deviation = 0.0f;
 
         if (!state.phaseInitialized)
-            state.sumPhase[static_cast<size_t>(bin)] = phase;
+        {
+            state.lastPhase[static_cast<size_t>(bin)] = phase;
+        }
+        else
+        {
+            float phaseDifference =
+                phase - state.lastPhase[static_cast<size_t>(bin)];
 
-        phaseDifference -=
-            static_cast<float>(bin) * expectedPhaseAdvance;
+            state.lastPhase[static_cast<size_t>(bin)] = phase;
 
-        phaseDifference = std::remainder(
-            phaseDifference,
-            2.0f * juce::MathConstants<float>::pi);
+            phaseDifference -=
+                static_cast<float>(bin) * expectedPhaseAdvance;
 
-        const float deviation =
-            phaseDifference / expectedPhaseAdvance;
+            phaseDifference = std::remainder(
+                phaseDifference,
+                2.0f * juce::MathConstants<float>::pi);
+
+            deviation = phaseDifference / expectedPhaseAdvance;
+        }
+
+        state.analysisPhase[static_cast<size_t>(bin)] = phase;
 
         state.analysisMagnitude[static_cast<size_t>(bin)] =
             magnitude;
@@ -201,86 +236,287 @@ void PJESPitchShifter::processFrame(
 
     state.phaseInitialized = true;
 
+    // Estimate the broad spectral envelope without audio-thread allocation.
+    constexpr int envelopeRadius = 12;
+
+    for (int bin = 0; bin < numberOfBins; ++bin)
+    {
+        const int firstBin = juce::jmax(0, bin - envelopeRadius);
+        const int lastBin = juce::jmin(
+            numberOfBins - 1, bin + envelopeRadius);
+
+        float sum = 0.0f;
+
+        for (int neighbour = firstBin; neighbour <= lastBin; ++neighbour)
+            sum += state.analysisMagnitude[static_cast<size_t>(neighbour)];
+
+        state.analysisEnvelope[static_cast<size_t>(bin)] =
+            sum / static_cast<float>(lastBin - firstBin + 1);
+    }
+
     std::fill(state.synthesisMagnitude.begin(),
               state.synthesisMagnitude.end(), 0.0f);
 
     std::fill(state.synthesisFrequency.begin(),
               state.synthesisFrequency.end(), 0.0f);
 
+    std::fill(state.dominantMagnitude.begin(),
+              state.dominantMagnitude.end(), 0.0f);
+
     for (int bin = 0; bin < numberOfBins; ++bin)
     {
-        const int destination = juce::roundToInt(
-            static_cast<float>(bin) * pitchRatio);
-
-        if (destination < 0 || destination >= numberOfBins)
-            continue;
-
         const float magnitude =
             state.analysisMagnitude[static_cast<size_t>(bin)];
 
-        state.synthesisMagnitude[
-            static_cast<size_t>(destination)] += magnitude;
+        if (magnitude <= 1.0e-12f)
+            continue;
 
-        state.synthesisFrequency[
-            static_cast<size_t>(destination)] +=
+        const float destinationPosition =
+            static_cast<float>(bin) * pitchRatio;
+
+        const int lowerBin =
+            static_cast<int>(std::floor(destinationPosition));
+
+        const float fraction =
+            destinationPosition - static_cast<float>(lowerBin);
+
+        const float sourceFrequency =
             state.analysisFrequency[static_cast<size_t>(bin)]
-            * pitchRatio * magnitude;
-    }
+            * pitchRatio;
 
-    for (int bin = 0; bin < numberOfBins; ++bin)
-    {
-        const float magnitude =
-            state.synthesisMagnitude[static_cast<size_t>(bin)];
+        float formantCompensation = 1.0f;
 
-        if (magnitude > 1.0e-12f)
+        if (preserveFormants)
         {
-            state.synthesisFrequency[static_cast<size_t>(bin)] /=
-                magnitude;
+            const float sourceEnvelope = juce::jmax(
+                1.0e-6f,
+                state.analysisEnvelope[static_cast<size_t>(bin)]);
+
+            const int envelopeLower = juce::jlimit(
+                0, numberOfBins - 1, lowerBin);
+
+            const int envelopeUpper = juce::jmin(
+                numberOfBins - 1, envelopeLower + 1);
+
+            const float destinationEnvelope =
+                state.analysisEnvelope[static_cast<size_t>(envelopeLower)]
+                + (state.analysisEnvelope[static_cast<size_t>(envelopeUpper)]
+                   - state.analysisEnvelope[static_cast<size_t>(envelopeLower)])
+                  * fraction;
+
+            formantCompensation = juce::jlimit(
+                0.5f, 2.0f,
+                destinationEnvelope / sourceEnvelope);
+        }
+
+        const float compensatedMagnitude =
+            magnitude * formantCompensation;
+
+        const float sourcePower =
+            compensatedMagnitude * compensatedMagnitude;
+
+        for (int side = 0; side < 2; ++side)
+        {
+            const int destination = lowerBin + side;
+
+            if (destination < 0 || destination >= numberOfBins)
+                continue;
+
+            const float weight =
+                side == 0 ? 1.0f - fraction : fraction;
+
+            if (weight <= 0.0f)
+                continue;
+
+            const size_t index =
+                static_cast<size_t>(destination);
+
+            const float weightedPower =
+                sourcePower * weight;
+
+            state.synthesisMagnitude[index] += weightedPower;
+
+            state.synthesisFrequency[index] +=
+                sourceFrequency * weightedPower;
+
+            const float weightedMagnitude = compensatedMagnitude * weight;
+
+            if (weightedMagnitude > state.dominantMagnitude[index])
+            {
+                state.dominantMagnitude[index] = weightedMagnitude;
+                state.mappedPhase[index] =
+                    state.analysisPhase[static_cast<size_t>(bin)];
+            }
         }
     }
 
-    const float synthesisPhaseAdvance =
-        2.0f * juce::MathConstants<float>::pi
-        * static_cast<float>(hopSize)
-        / static_cast<float>(fftSize);
+    for (int bin = 0; bin < numberOfBins; ++bin)
+    {
+        const size_t index = static_cast<size_t>(bin);
+
+        const float accumulatedPower =
+            state.synthesisMagnitude[index];
+
+        if (accumulatedPower > 1.0e-12f)
+        {
+            state.synthesisFrequency[index] /=
+                accumulatedPower;
+
+            state.synthesisMagnitude[index] =
+                std::sqrt(accumulatedPower);
+        }
+    }
 
     std::fill(fftData.begin(), fftData.end(), 0.0f);
 
+    // Identify local spectral peaks.
+    std::fill(state.peakForBin.begin(),
+              state.peakForBin.end(), -1);
+
     for (int bin = 0; bin < numberOfBins; ++bin)
     {
-        const float frequency =
-            state.synthesisFrequency[static_cast<size_t>(bin)];
-
-        const float binFrequency =
-            static_cast<float>(bin)
-            * static_cast<float>(currentSampleRate)
-            / static_cast<float>(fftSize);
-
-        const float deviation =
-            frequency - binFrequency;
-
-        const float phaseIncrement =
-            (binFrequency + deviation)
-            * static_cast<float>(hopSize)
-            * 2.0f * juce::MathConstants<float>::pi
-            / static_cast<float>(currentSampleRate);
-
-        state.sumPhase[static_cast<size_t>(bin)] +=
-            phaseIncrement;
-
         const float magnitude =
             state.synthesisMagnitude[static_cast<size_t>(bin)];
 
-        fftData[static_cast<size_t>(2 * bin)] =
-            magnitude * std::cos(
-                state.sumPhase[static_cast<size_t>(bin)]);
+        const float left = bin > 0
+            ? state.synthesisMagnitude[static_cast<size_t>(bin - 1)]
+            : -1.0f;
 
-        fftData[static_cast<size_t>(2 * bin + 1)] =
-            magnitude * std::sin(
-                state.sumPhase[static_cast<size_t>(bin)]);
+        const float right = bin + 1 < numberOfBins
+            ? state.synthesisMagnitude[static_cast<size_t>(bin + 1)]
+            : -1.0f;
+
+        if (magnitude > 1.0e-9f
+            && magnitude >= left
+            && magnitude > right)
+        {
+            state.peakForBin[static_cast<size_t>(bin)] = bin;
+        }
     }
 
-    juce::ignoreUnused(synthesisPhaseAdvance);
+    // Assign every active bin to its nearest spectral peak.
+    int previousPeak = -1;
+
+    for (int bin = 0; bin < numberOfBins; ++bin)
+    {
+        const size_t index = static_cast<size_t>(bin);
+
+        if (state.peakForBin[index] >= 0)
+            previousPeak = bin;
+        else
+            state.peakForBin[index] = previousPeak;
+    }
+
+    int nextPeak = -1;
+
+    for (int bin = numberOfBins - 1; bin >= 0; --bin)
+    {
+        const size_t index = static_cast<size_t>(bin);
+
+        if (state.peakForBin[index] == bin)
+            nextPeak = bin;
+        else if (nextPeak >= 0)
+        {
+            const int previous = state.peakForBin[index];
+
+            if (previous < 0
+                || bin - nextPeak < nextPeak - previous)
+            {
+                state.peakForBin[index] = nextPeak;
+            }
+        }
+    }
+
+    // Preserve each bin's phase offset relative to its peak.
+    for (int bin = 0; bin < numberOfBins; ++bin)
+    {
+        const size_t index = static_cast<size_t>(bin);
+        const int peak = state.peakForBin[index];
+
+        if (peak >= 0 && peak != bin)
+        {
+            state.mappedPhase[index] = std::remainder(
+                state.mappedPhase[index]
+                    - state.mappedPhase[static_cast<size_t>(peak)],
+                2.0f * juce::MathConstants<float>::pi);
+        }
+    }
+
+    // Advance the synthesis phase of each spectral peak.
+    for (int bin = 0; bin < numberOfBins; ++bin)
+    {
+        const size_t index = static_cast<size_t>(bin);
+
+        if (state.peakForBin[index] != bin)
+            continue;
+
+        const float magnitude = state.synthesisMagnitude[index];
+
+        if (magnitude <= 1.0e-12f)
+        {
+            state.synthesisPhaseInitialized[index] = 0;
+            state.synthesisPhase[index] = 0.0f;
+            continue;
+        }
+
+        if (state.synthesisPhaseInitialized[index] == 0)
+        {
+            state.synthesisPhase[index] = state.mappedPhase[index];
+            state.synthesisPhaseInitialized[index] = 1;
+        }
+        else
+        {
+            state.synthesisPhase[index] +=
+                state.synthesisFrequency[index]
+                * static_cast<float>(hopSize)
+                * 2.0f * juce::MathConstants<float>::pi
+                / static_cast<float>(currentSampleRate);
+        }
+    }
+
+    // Lock neighbouring bins to their peak's synthesis phase.
+    for (int bin = 0; bin < numberOfBins; ++bin)
+    {
+        const size_t index = static_cast<size_t>(bin);
+        const float magnitude = state.synthesisMagnitude[index];
+
+        if (magnitude <= 1.0e-12f)
+        {
+            state.synthesisPhaseInitialized[index] = 0;
+            state.synthesisPhase[index] = 0.0f;
+            continue;
+        }
+
+        const int peak = state.peakForBin[index];
+
+        if (peak >= 0 && peak != bin
+            && state.synthesisPhaseInitialized[
+                static_cast<size_t>(peak)] != 0)
+        {
+            state.synthesisPhase[index] =
+                state.synthesisPhase[static_cast<size_t>(peak)]
+                + state.mappedPhase[index];
+
+            // Only spectral peaks retain phase history.
+            state.synthesisPhaseInitialized[index] = 0;
+        }
+        else if (peak != bin)
+        {
+            state.synthesisPhase[index] = state.mappedPhase[index];
+            state.synthesisPhaseInitialized[index] = 0;
+        }
+
+        const float real =
+            magnitude * std::cos(state.synthesisPhase[index]);
+
+        const float imag =
+            magnitude * std::sin(state.synthesisPhase[index]);
+
+        fftData[static_cast<size_t>(2 * bin)] = real;
+
+        fftData[static_cast<size_t>(2 * bin + 1)] =
+            (bin == 0 || bin == fftSize / 2) ? 0.0f : imag;
+    }
 
     fft.performRealOnlyInverseTransform(fftData.data());
 

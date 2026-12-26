@@ -91,12 +91,21 @@ void PJESTuneAudioProcessor::prepareToPlay(
     correctionController.prepare(sampleRate);
     pitchShifter.prepare(
         sampleRate, samplesPerBlock, getTotalNumOutputChannels());
+    setLatencySamples(pitchShifter.getLatencySamples());
 
     dryBuffer.setSize(
         getTotalNumOutputChannels(),
         samplesPerBlock,
         false, false, true);
     dryBuffer.clear();
+
+    const int dryDelaySamples = pitchShifter.getLatencySamples();
+    dryDelayBuffer.setSize(
+        getTotalNumOutputChannels(),
+        juce::jmax(1, dryDelaySamples),
+        false, false, true);
+    dryDelayBuffer.clear();
+    dryDelayPosition = 0;
 
     detectedFrequencyHz.store(0.0f, std::memory_order_relaxed);
     pitchConfidence.store(0.0f, std::memory_order_relaxed);
@@ -186,40 +195,82 @@ void PJESTuneAudioProcessor::processBlock(
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
 
-    // Keep the original signal available for the MIX control.
-    // Never resize buffers inside the audio callback.
-    if (engineEnabled
-        && numSamples > 0
-        && numSamples <= dryBuffer.getNumSamples()
-        && numChannels <= dryBuffer.getNumChannels())
-    {
-        for (int channel = 0; channel < numChannels; ++channel)
-            dryBuffer.copyFrom(
-                channel, 0, buffer, channel, 0, numSamples);
+    // Process audio in prepared-size chunks. This safely handles host
+    // blocks larger than the maximum block size without audio-thread allocation.
+    const int chunkCapacity = dryBuffer.getNumSamples();
 
+    if (numSamples > 0
+        && chunkCapacity > 0
+        && numChannels > 0
+        && numChannels <= dryBuffer.getNumChannels()
+        && numChannels <= 2)
+    {
         const float manualShift =
             parameters.getRawParameterValue("SHIFT")->load();
 
         const float totalShift = juce::jlimit(
             -12.0f, 12.0f, appliedCorrection + manualShift);
 
-        pitchShifter.process(buffer, totalShift);
-
-        const float wetAmount = juce::jlimit(
-            0.0f, 1.0f,
-            parameters.getRawParameterValue("MIX")->load() / 100.0f);
+        const float wetAmount = engineEnabled
+            ? juce::jlimit(
+                0.0f, 1.0f,
+                parameters.getRawParameterValue("MIX")->load() / 100.0f)
+            : 0.0f;
 
         const float dryAmount = 1.0f - wetAmount;
+        const bool preserveFormants =
+            parameters.getRawParameterValue("FORMANT")->load() > 0.5f;
+        const int delayLength = dryDelayBuffer.getNumSamples();
 
-        for (int channel = 0; channel < numChannels; ++channel)
+        for (int offset = 0; offset < numSamples; )
         {
-            auto* output = buffer.getWritePointer(channel);
-            const auto* dry = dryBuffer.getReadPointer(channel);
+            const int chunkSamples =
+                juce::jmin(chunkCapacity, numSamples - offset);
 
-            for (int sample = 0; sample < numSamples; ++sample)
-                output[sample] =
-                    dry[sample] * dryAmount
-                    + output[sample] * wetAmount;
+            float* channelPointers[2] {};
+
+            for (int channel = 0; channel < numChannels; ++channel)
+                channelPointers[channel] =
+                    buffer.getWritePointer(channel) + offset;
+
+            // This AudioBuffer is a non-owning view into the host buffer.
+            juce::AudioBuffer<float> chunkBuffer(
+                channelPointers, numChannels, chunkSamples);
+
+            for (int channel = 0; channel < numChannels; ++channel)
+                dryBuffer.copyFrom(
+                    channel, 0, chunkBuffer, channel, 0, chunkSamples);
+
+            pitchShifter.process(chunkBuffer, totalShift, preserveFormants);
+
+            for (int sample = 0; sample < chunkSamples; ++sample)
+            {
+                for (int channel = 0; channel < numChannels; ++channel)
+                {
+                    auto* output = chunkBuffer.getWritePointer(channel);
+                    const auto* dry = dryBuffer.getReadPointer(channel);
+                    auto* delayedDry =
+                        dryDelayBuffer.getWritePointer(channel);
+
+                    const float alignedDry =
+                        delayLength > 0
+                            ? delayedDry[dryDelayPosition]
+                            : dry[sample];
+
+                    if (delayLength > 0)
+                        delayedDry[dryDelayPosition] = dry[sample];
+
+                    output[sample] =
+                        alignedDry * dryAmount
+                        + output[sample] * wetAmount;
+                }
+
+                if (delayLength > 0)
+                    dryDelayPosition =
+                        (dryDelayPosition + 1) % delayLength;
+            }
+
+            offset += chunkSamples;
         }
     }
 }
